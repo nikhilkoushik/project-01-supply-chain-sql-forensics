@@ -25,18 +25,35 @@ def get_rule(domain, rule_id, on_date, rules=None):
 def evaluate_percentage(rule, numerator, denominator):
     if rule["unit"] != "percent":
         raise ValueError("Rule is not a percentage KPI")
+
+    operator = rule.get("operator")
+
+    if operator not in (">=", "<="):
+        raise ValueError(
+            f"Unsupported percentage policy operator: {operator!r}"
+        )
     if not isinstance(numerator, int) or isinstance(numerator, bool) or not isinstance(denominator, int) or isinstance(denominator, bool):
         return {"decision": "insufficient_data", "reason": "Counts must be integers"}
     if denominator < rule.get("min_sample", 1) or numerator < 0 or numerator > denominator:
         return {"decision": "insufficient_data", "reason": "Missing or invalid KPI population"}
     observed = 100 * numerator / denominator
-    passed = observed >= rule["target"] if rule["operator"] == ">=" else observed <= rule["target"]
+    if operator == ">=":
+        passed = observed >= rule["target"]
+    else:
+        passed = observed <= rule["target"]
     return {"decision": "meets_target" if passed else "below_target", "observed": round(observed, 4), "target": rule["target"], "gap_percentage_points": round(observed - rule["target"], 4), "rule_id": rule["id"], "policy_version": rule["policy_version"], "policy_status": rule["approval_status"]}
 
 
 def evaluate_first_goods_receipt(rule, category, po_created_at, first_gr_at):
     if rule["domain"] != "bpi" or rule["unit"] != "calendar_days":
         raise ValueError("Incorrect domain or rule unit")
+
+    operator = rule.get("operator", "<=")
+
+    if operator != "<=":
+        raise ValueError(
+            f"Unsupported procurement policy operator: {operator!r}"
+        )
     if category is None:
         return {"decision": "insufficient_data", "reason": "Missing category"}
     if category != rule["scope"]:
