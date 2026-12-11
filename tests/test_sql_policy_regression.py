@@ -207,3 +207,48 @@ def test_sql_policy_boundary(
         f"actual: {result['decision']}; "
         f"expected: {expected_decision}"
     )
+
+
+@pytest.mark.parametrize(
+    "target_days, expected_within, expected_above",
+    [
+        (10, 0, 6),
+        (12, 2, 4),
+        (15, 6, 0),
+    ],
+)
+def test_procurement_service_dynamic_threshold(
+    dev_connection,
+    synthetic_cases,
+    target_days,
+    expected_within,
+    expected_above,
+):
+    from engine.procurement_service import (
+        summarize_procurement,
+    )
+
+    rule = get_rule(
+        domain="bpi",
+        rule_id="BP-GR-001",
+        on_date="2026-12-09",
+    )
+
+    scenario_rule = {
+        **rule,
+        "target": target_days,
+    }
+
+    result = summarize_procurement(
+        connection=dev_connection,
+        rule=scenario_rule,
+        case_ids=list(synthetic_cases.values()),
+    )
+
+    assert result == {
+        "total_cases": 8,
+        "valid_cases": 6,
+        "within_target": expected_within,
+        "above_target": expected_above,
+        "insufficient_evidence": 2,
+    }

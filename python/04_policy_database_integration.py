@@ -10,6 +10,7 @@ import os
 import sys
 from pathlib import Path
 from datetime import date
+import argparse
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL
@@ -27,7 +28,47 @@ from engine.policy_engine import (
 
 
 
+from engine.procurement_service import (
+    procurement_target_seconds,
+    summarize_procurement,
+)
+
+
 def main():
+    parser = argparse.ArgumentParser(
+        description="Read-only supply chain policy assessment"
+    )
+
+    parser.add_argument(
+        "--assessment-date",
+        required=True,
+        type=date.fromisoformat,
+        help="Policy assessment date in YYYY-MM-DD format",
+    )
+
+    parser.add_argument(
+        "--database",
+        required=True,
+        choices=[
+            "supply_chain_forensics",
+            "supply_chain_forensics_dev",
+        ],
+        help="Expected database identity",
+    )
+
+    args = parser.parse_args()
+
+    assessment_date = args.assessment_date.isoformat()
+    expected_database = args.database
+
+    bpi_rule = get_rule(
+        domain="bpi",
+        rule_id="BP-GR-001",
+        on_date=assessment_date,
+    )
+
+    procurement_target_seconds(bpi_rule)
+
     # Use DATABASE_URL if configured; otherwise try
     # the local PostgreSQL connection used in this project.
 
@@ -78,30 +119,7 @@ def main():
         LIMIT 3
     """)
 
-    bpi_summary_query = text("""
-        SELECT
-            COUNT(*) AS total_cases,
 
-            COUNT(*) FILTER (
-                WHERE evidence_status = 'valid'
-            ) AS valid_cases,
-
-            COUNT(*) FILTER (
-                WHERE evidence_status = 'valid'
-                  AND first_receipt_lead_days <= 12
-            ) AS within_target,
-
-            COUNT(*) FILTER (
-                WHERE evidence_status = 'valid'
-                  AND first_receipt_lead_days > 12
-            ) AS above_target,
-
-            COUNT(*) FILTER (
-                WHERE evidence_status <> 'valid'
-            ) AS insufficient_evidence
-
-        FROM bpi2019.v_standard_first_receipt_policy
-    """)
 
 
 
@@ -110,7 +128,7 @@ def main():
         with engine.connect() as connection:
             connection.exec_driver_sql("SET TRANSACTION READ ONLY")
 
-            if connection.scalar(text("SELECT current_database()")) != "supply_chain_forensics":
+            if connection.scalar(text("SELECT current_database()")) != expected_database:
                 raise ValueError("Connected to the wrong database")
 
             connected_user = connection.scalar(
@@ -133,7 +151,10 @@ def main():
 
             bpi_results = connection.execute(bpi_query).mappings().all()
 
-            bpi_summary = connection.execute(bpi_summary_query).mappings().one()
+            bpi_summary = summarize_procurement(
+                connection=connection,
+                rule=bpi_rule,
+            )
 
 
     finally:
@@ -147,7 +168,7 @@ def main():
     rule = get_rule(
         domain="olist",
         rule_id="OL-DEL-001",
-        on_date=date.today().isoformat(),
+        on_date=assessment_date,
     )
 
     assessment = evaluate_percentage(
@@ -157,7 +178,8 @@ def main():
     )
 
     print("\n=== OLIST POLICY ASSESSMENT ===")
-    print("Database: supply_chain_forensics")
+    print("Database:", expected_database)
+    print("Assessment date:", assessment_date)
     print("Eligible orders:", eligible)
     print("On-time orders:", on_time)
     print("First purchase date:", result["first_purchase_date"])
@@ -183,7 +205,7 @@ def main():
     seller_rule = get_rule(
         domain="olist",
         rule_id="OL-SHP-001",
-        on_date=date.today().isoformat(),
+        on_date=assessment_date,
     )
 
     seller_assessment = evaluate_percentage(
@@ -218,11 +240,6 @@ def main():
     print("order-level carrier handoff timestamp as a proxy.")
     print("This does not establish individual seller noncompliance.")
 
-    bpi_rule = get_rule(
-        domain="bpi",
-        rule_id="BP-GR-001",
-        on_date=date.today().isoformat(),
-    )
 
     print("\n=== BPI PROCUREMENT POLICY ASSESSMENT ===")
     print("Policy:", bpi_rule["id"])
