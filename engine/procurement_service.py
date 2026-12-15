@@ -1,6 +1,6 @@
 """Reusable, deterministic procurement assessment service."""
 
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 from sqlalchemy import text
 
@@ -8,28 +8,21 @@ from sqlalchemy import text
 SECONDS_PER_DAY = Decimal("86400")
 
 
-def procurement_target_seconds(rule):
-    """Validate the procurement policy and convert days to seconds."""
+from engine.policy_schema import (
+    ProcurementPolicy,
+    validate_rule,
+)
 
-    if (
-        rule.get("domain") != "bpi"
-        or rule.get("unit") != "calendar_days"
-        or rule.get("operator") != "<="
-        or rule.get("scope") != "STD_MATERIAL"
-    ):
+
+def procurement_target_seconds(rule):
+    """Validate the policy and convert days to seconds."""
+
+    validated = validate_rule(rule)
+
+    if not isinstance(validated, ProcurementPolicy):
         raise ValueError("Unsupported procurement policy")
 
-    try:
-        target_days = Decimal(str(rule.get("target")))
-    except (InvalidOperation, ValueError) as exc:
-        raise ValueError(
-            "Invalid procurement policy target"
-        ) from exc
-
-    if not target_days.is_finite() or target_days < 0:
-        raise ValueError("Invalid procurement policy target")
-
-    return target_days * SECONDS_PER_DAY
+    return validated.target * SECONDS_PER_DAY
 
 
 def summarize_procurement(connection, rule, case_ids=None):

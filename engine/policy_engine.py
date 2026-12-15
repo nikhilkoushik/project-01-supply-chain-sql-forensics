@@ -3,16 +3,43 @@ from datetime import datetime, date
 from pathlib import Path
 import json
 
+from decimal import Decimal
+
+from engine.policy_schema import (
+    PercentagePolicy,
+    ProcurementPolicy,
+    validate_configuration,
+    validate_rule,
+    validate_rule_collection,
+    policy_to_dict,
+)
+
 RULES_PATH = Path(__file__).resolve().parents[1] / "rules" / "policy_rules.json"
 
 
 def load_rules(path=RULES_PATH):
     with open(path, encoding="utf-8") as file:
-        return json.load(file)["rules"]
+        payload = json.load(
+            file,
+            parse_float=Decimal,
+        )
+
+    configuration = validate_configuration(payload)
+
+    return [
+        policy_to_dict(rule)
+        for rule in configuration.rules
+    ]
 
 
 def get_rule(domain, rule_id, on_date, rules=None):
-    rules = load_rules() if rules is None else rules
+    if rules is None:
+        rules = load_rules()
+    else:
+        rules = [
+            policy_to_dict(rule)
+            for rule in validate_rule_collection(rules)
+        ]
     date_value = date.fromisoformat(on_date)
     matches = [r for r in rules if r["domain"] == domain and r["id"] == rule_id
                and date.fromisoformat(r["effective_from"]) <= date_value
@@ -23,6 +50,13 @@ def get_rule(domain, rule_id, on_date, rules=None):
 
 
 def evaluate_percentage(rule, numerator, denominator):
+
+    validated = validate_rule(rule)
+
+    if not isinstance(validated, PercentagePolicy):
+        raise ValueError("Rule is not a percentage KPI")
+
+    rule = policy_to_dict(validated)
     if rule["unit"] != "percent":
         raise ValueError("Rule is not a percentage KPI")
 
@@ -36,19 +70,30 @@ def evaluate_percentage(rule, numerator, denominator):
         return {"decision": "insufficient_data", "reason": "Counts must be integers"}
     if denominator < rule.get("min_sample", 1) or numerator < 0 or numerator > denominator:
         return {"decision": "insufficient_data", "reason": "Missing or invalid KPI population"}
-    observed = 100 * numerator / denominator
+    scaled_numerator = Decimal(100) * numerator
+
+    threshold = rule["target"] * denominator
+
+    observed = scaled_numerator / Decimal(denominator)
     if operator == ">=":
-        passed = observed >= rule["target"]
+        passed = scaled_numerator >= threshold
     else:
-        passed = observed <= rule["target"]
-    return {"decision": "meets_target" if passed else "below_target", "observed": round(observed, 4), "target": rule["target"], "gap_percentage_points": round(observed - rule["target"], 4), "rule_id": rule["id"], "policy_version": rule["policy_version"], "policy_status": rule["approval_status"]}
+        passed = scaled_numerator <= threshold
+    return {"decision": "meets_target" if passed else "below_target", "observed": float(round(observed, 4)), "target": rule["target"], "gap_percentage_points": float(round(observed - rule["target"], 4)), "rule_id": rule["id"], "policy_version": rule["policy_version"], "policy_status": rule["approval_status"]}
 
 
 def evaluate_first_goods_receipt(rule, category, po_created_at, first_gr_at):
+
+    validated = validate_rule(rule)
+
+    if not isinstance(validated, ProcurementPolicy):
+        raise ValueError("Incorrect domain or rule unit")
+
+    rule = policy_to_dict(validated)
     if rule["domain"] != "bpi" or rule["unit"] != "calendar_days":
         raise ValueError("Incorrect domain or rule unit")
 
-    operator = rule.get("operator", "<=")
+    operator = rule["operator"]
 
     if operator != "<=":
         raise ValueError(
@@ -63,10 +108,23 @@ def evaluate_first_goods_receipt(rule, category, po_created_at, first_gr_at):
     try:
         start, end = datetime.fromisoformat(po_created_at), datetime.fromisoformat(first_gr_at)
         # Both timestamps must use compatible timezone conventions.
-        elapsed = (end - start).total_seconds() / 86400
+        duration = end - start
+
+        elapsed_seconds = (
+            Decimal(duration.days) * Decimal(86400)
+            + Decimal(duration.seconds)
+            + Decimal(duration.microseconds)
+              / Decimal(1000000)
+        )
+
+        elapsed = elapsed_seconds / Decimal(86400)
     except (ValueError, TypeError):
         return {"decision": "insufficient_data", "reason": "Invalid or incomparable timestamps"}
     if elapsed < 0:
         return {"decision": "insufficient_data", "reason": "Goods receipt predates purchase order"}
-    decision = "meets_target" if elapsed <= rule["target"] else "below_target"
-    return {"decision": decision, "elapsed_calendar_days": round(elapsed, 4), "target": rule["target"], "rule_id": rule["id"], "policy_version": rule["policy_version"], "policy_status": rule["approval_status"]}
+    decision = (
+        "meets_target"
+        if elapsed_seconds <= rule["target"] * Decimal(86400)
+        else "below_target"
+    )
+    return {"decision": decision, "elapsed_calendar_days": float(round(elapsed, 4)), "target": rule["target"], "rule_id": rule["id"], "policy_version": rule["policy_version"], "policy_status": rule["approval_status"]}

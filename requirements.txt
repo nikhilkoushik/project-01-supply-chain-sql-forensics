@@ -6,3 +6,5 @@ psycopg[binary]
 jupyter
 ipykernel
 pytest
+
+pydantic==2.14.4
