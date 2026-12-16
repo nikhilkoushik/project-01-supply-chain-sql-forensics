@@ -1,9 +1,14 @@
 """Pure-Python, read-only sample evaluator; no LLM or database connection required."""
-from datetime import datetime, date
+from datetime import date
 from pathlib import Path
 import json
 
 from decimal import Decimal
+
+from engine.temporal_utils import (
+    exact_elapsed_seconds,
+    SECONDS_PER_DAY,
+)
 
 from engine.policy_schema import (
     PercentagePolicy,
@@ -106,25 +111,19 @@ def evaluate_first_goods_receipt(rule, category, po_created_at, first_gr_at):
     if not po_created_at or not first_gr_at:
         return {"decision": "insufficient_data", "reason": "Missing event timestamp"}
     try:
-        start, end = datetime.fromisoformat(po_created_at), datetime.fromisoformat(first_gr_at)
-        # Both timestamps must use compatible timezone conventions.
-        duration = end - start
-
-        elapsed_seconds = (
-            Decimal(duration.days) * Decimal(86400)
-            + Decimal(duration.seconds)
-            + Decimal(duration.microseconds)
-              / Decimal(1000000)
+        elapsed_seconds = exact_elapsed_seconds(
+            po_created_at,
+            first_gr_at,
         )
 
-        elapsed = elapsed_seconds / Decimal(86400)
+        elapsed = elapsed_seconds / SECONDS_PER_DAY
     except (ValueError, TypeError):
         return {"decision": "insufficient_data", "reason": "Invalid or incomparable timestamps"}
     if elapsed < 0:
         return {"decision": "insufficient_data", "reason": "Goods receipt predates purchase order"}
     decision = (
         "meets_target"
-        if elapsed_seconds <= rule["target"] * Decimal(86400)
+        if elapsed_seconds <= rule["target"] * SECONDS_PER_DAY
         else "below_target"
     )
     return {"decision": decision, "elapsed_calendar_days": float(round(elapsed, 4)), "target": rule["target"], "rule_id": rule["id"], "policy_version": rule["policy_version"], "policy_status": rule["approval_status"]}
