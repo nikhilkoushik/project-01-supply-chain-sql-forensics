@@ -252,3 +252,133 @@ def test_procurement_service_dynamic_threshold(
         "above_target": expected_above,
         "insufficient_evidence": 2,
     }
+
+
+@pytest.mark.parametrize("target_days", [10, 12, 15])
+def test_sql_python_decision_parity(
+    dev_connection,
+    synthetic_cases,
+    target_days,
+):
+    from engine.policy_engine import (
+        evaluate_first_goods_receipt,
+    )
+
+    from engine.procurement_service import (
+        summarize_procurement,
+        procurement_target_seconds,
+    )
+
+    rule = get_rule(
+        domain="bpi",
+        rule_id="BP-GR-001",
+        on_date="2026-12-09",
+    )
+
+    rule = {
+        **rule,
+        "target": target_days,
+    }
+
+    case_ids = list(synthetic_cases.values())
+
+    rows = dev_connection.execute(
+        text("""
+            SELECT
+                case_id,
+                policy_category,
+                po_created_at,
+                first_gr_at,
+                first_receipt_elapsed_seconds,
+
+                CASE
+                    WHEN evidence_status
+                         IS DISTINCT FROM 'valid'
+                        THEN 'insufficient_data'
+
+                    WHEN first_receipt_elapsed_seconds
+                         IS NULL
+                        THEN 'insufficient_data'
+
+                    WHEN first_receipt_elapsed_seconds < 0
+                        THEN 'insufficient_data'
+
+                    WHEN first_receipt_elapsed_seconds
+                         <= :target_seconds
+                        THEN 'meets_target'
+
+                    ELSE 'below_target'
+                END AS sql_decision
+
+            FROM bpi2019.v_standard_first_receipt_policy
+
+            WHERE case_id = ANY(:case_ids)
+        """),
+        {
+            "target_seconds": procurement_target_seconds(rule),
+            "case_ids": case_ids,
+        },
+    ).mappings().all()
+
+    assert len(rows) == 8
+
+    counts = {
+        "meets_target": 0,
+        "below_target": 0,
+        "insufficient_data": 0,
+    }
+
+    for row in rows:
+
+        start = row["po_created_at"]
+        end = row["first_gr_at"]
+
+        python_result = evaluate_first_goods_receipt(
+            rule=rule,
+            category=row["policy_category"],
+            po_created_at=(
+                start.isoformat()
+                if start is not None
+                else None
+            ),
+            first_gr_at=(
+                end.isoformat()
+                if end is not None
+                else None
+            ),
+        )
+
+        python_decision = python_result["decision"]
+
+        assert python_decision == row["sql_decision"], (
+            f"Decision mismatch for {row['case_id']}: "
+            f"SQL={row['sql_decision']}, "
+            f"Python={python_decision}"
+        )
+
+        counts[python_decision] += 1
+
+    summary = summarize_procurement(
+        connection=dev_connection,
+        rule=rule,
+        case_ids=case_ids,
+    )
+
+    assert summary["total_cases"] == len(rows)
+
+    assert summary["within_target"] == (
+        counts["meets_target"]
+    )
+
+    assert summary["above_target"] == (
+        counts["below_target"]
+    )
+
+    assert summary["insufficient_evidence"] == (
+        counts["insufficient_data"]
+    )
+
+    assert summary["valid_cases"] == (
+        counts["meets_target"]
+        + counts["below_target"]
+    )
