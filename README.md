@@ -61,7 +61,7 @@ Historical process analysis identified a mean purchase-order-to-first-goods-rece
 | Procurement investigations | 16,522 cases classified as high-priority by an exploratory rule-based scorecard |
 | Standard procurement first receipt | 206,275 cases with valid first-receipt lead times |
 | Simulated procurement 12-day standard | 112,824 within target; 93,451 above target |
-| Procurement evidence gaps | 13,911 Standard cases without a recorded first goods receipt |
+| Procurement evidence gaps | 13,911 Standard cases with insufficient first-receipt evidence |
 
 The seller handoff measure uses an order-level carrier timestamp as a proxy and should not be interpreted as verified individual seller compliance.
 
@@ -95,17 +95,28 @@ This is a single local query-plan comparison, not a guaranteed production improv
 
 ## Automated Testing and Security
 
-The project includes 23 automated tests that passed in recent runs:
+Verified production-hardening milestone:
 
-- 11 policy-engine unit tests
-- 8 procurement boundary and invalid-input tests
-- 4 PostgreSQL integration tests
+- 126 tests passed in the complete database-backed suite.
+- 19 security regression tests passed after final access hardening.
+- 129 cumulative passing tests across verified runs.
+- Zero SQL/Python decision mismatches across 220,186
+  standard procurement cases.
 
-Testing covers policy applicability, required evidence, threshold boundaries, database population reconciliation, and SQL/Python decision agreement for selected near-threshold cases.
+Testing includes policy schema validation, version transitions,
+timestamp normalization, precision boundaries, population
+reconciliation, dynamic thresholds and database authorization.
 
-A dedicated PostgreSQL account, `sc_policy_reader`, is used to run the policy assessment with restricted permissions. The application validates its database name and current database user.
+The restricted PostgreSQL account, sc_policy_reader,
+can access three approved analytical views and has no direct
+access to the six raw application tables.
 
-The project does not store database passwords in its source code.
+Security tests verify unauthorized read and write rejection,
+database role permissions, sequence access and temporary-table
+creation restrictions.
+
+See [Database Security Architecture](docs/database_security.md)
+for the security model, deployment order and limitations.
 
 ## Project Structure
 
@@ -122,23 +133,33 @@ The project does not store database passwords in its source code.
 
 ## Local Setup
 
-Install Python dependencies from `requirements.txt` in a virtual environment.
+Install Python dependencies from requirements.txt
+in a dedicated virtual environment.
 
-The SQL analysis requires a locally configured PostgreSQL database named `supply_chain_forensics`, with imported Olist and BPI Challenge 2019 data.
+Production-hardening tests target the isolated PostgreSQL
+database supply_chain_forensics_dev.
 
-The SQL view definitions are stored in `sql/`, with policy views in `sql/08_policy_kpi_views.sql`.
+The database must contain the imported Olist and BPI datasets,
+application schemas and required analytical views.
 
-The policy database integration requires a `DATABASE_URL` environment variable pointing to an appropriately configured restricted PostgreSQL account.
+Apply the policy-view and permission migrations in the order
+documented in docs/database_security.md.
 
-Credentials must be supplied securely and must not be committed to Git.
+The application uses DATABASE_URL.
 
-**Run database-independent tests:**
+Database integration and security tests use
+FORENSICS_TEST_DATABASE_URL with the restricted
+sc_policy_reader identity.
 
-```bash
-python -m pytest tests/test_policy_engine.py tests/test_bpi_policy_boundaries.py -v
-```
+Credentials must be supplied securely and must not be
+committed to Git.
 
-Database integration tests additionally require a running PostgreSQL instance with the imported data, expected schemas and views, and `DATABASE_URL` configured for `sc_policy_reader`.
+Run database-independent policy tests:
+
+    python -m pytest tests/test_policy_engine.py tests/test_bpi_policy_boundaries.py -v
+
+Run the complete test suite only against the configured
+development environment.
 
 ## Data and Reproducibility Notes
 
