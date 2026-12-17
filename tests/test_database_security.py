@@ -415,3 +415,121 @@ def test_permanent_table_creation_denied(
         )
 
     assert error.value.orig.sqlstate == "42501"
+
+
+def test_database_access_contract(
+    security_connection,
+):
+
+    permissions = security_connection.execute(
+        text("""
+            SELECT
+
+                has_database_privilege(
+                    current_user,
+                    current_database(),
+                    'CONNECT'
+                ) AS can_connect,
+
+                has_database_privilege(
+                    current_user,
+                    current_database(),
+                    'TEMP'
+                ) AS can_create_temp,
+
+                has_database_privilege(
+                    current_user,
+                    current_database(),
+                    'CREATE'
+                ) AS can_create_schema
+        """)
+    ).mappings().one()
+
+    assert permissions["can_connect"]
+
+    assert not permissions["can_create_temp"]
+
+    assert not permissions["can_create_schema"]
+
+    public_grants = security_connection.execute(
+        text("""
+            SELECT a.privilege_type
+
+            FROM pg_database d
+
+            CROSS JOIN LATERAL aclexplode(
+                COALESCE(
+                    d.datacl,
+                    acldefault('d', d.datdba)
+                )
+            ) a
+
+            WHERE d.datname = current_database()
+
+              AND a.grantee = 0
+
+              AND a.privilege_type IN (
+                  'CONNECT',
+                  'TEMPORARY'
+              )
+        """)
+    ).scalars().all()
+
+    assert public_grants == []
+
+
+def test_temporary_table_creation_denied(
+    security_connection,
+):
+
+    probe_name = (
+        f"temp_security_probe_{uuid4().hex}"
+    )
+
+    with pytest.raises(DBAPIError) as error:
+
+        security_connection.execute(
+            text(
+                f"CREATE TEMPORARY TABLE {probe_name} "
+                "(id integer)"
+            )
+        )
+
+    assert error.value.orig.sqlstate == "42501"
+
+
+def test_no_unapproved_security_definer_routines(
+    security_connection,
+):
+
+    routines = security_connection.execute(
+        text("""
+            SELECT
+                n.nspname || '.' || p.proname
+                    AS routine_name
+
+            FROM pg_proc p
+
+            JOIN pg_namespace n
+                ON n.oid = p.pronamespace
+
+            WHERE n.nspname IN (
+                'olist',
+                'bpi2019',
+                'public'
+            )
+
+            AND p.prosecdef
+
+            AND has_function_privilege(
+                current_user,
+                p.oid,
+                'EXECUTE'
+            )
+        """)
+    ).scalars().all()
+
+    assert routines == [], (
+        f"Unexpected executable "
+        f"SECURITY DEFINER routines: {routines}"
+    )
