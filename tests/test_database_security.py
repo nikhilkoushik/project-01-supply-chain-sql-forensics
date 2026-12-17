@@ -13,10 +13,9 @@ from sqlalchemy.exc import DBAPIError
 EXPECTED_DATABASE = "supply_chain_forensics_dev"
 EXPECTED_ROLE = "sc_policy_reader"
 
-# Existing access contract.
-# Raw orders access will be reviewed separately.
+# Approved analytical view access contract.
 APPROVED_OBJECTS = {
-    "olist.orders",
+    "olist.v_delivery_policy_kpi",
     "olist.v_seller_order_policy_kpi",
     "bpi2019.v_standard_first_receipt_policy",
 }
@@ -344,6 +343,7 @@ def test_approved_read_access(
 @pytest.mark.parametrize(
     "statement",
     [
+        "SELECT * FROM olist.orders LIMIT 0",
         "SELECT * FROM olist.customers LIMIT 0",
 
         "SELECT * FROM olist.order_items LIMIT 0",
@@ -370,6 +370,7 @@ def test_approved_read_access(
         """,
     ],
     ids=[
+        "read_raw_orders",
         "read_customers",
         "read_order_items",
         "read_procurement_cases",

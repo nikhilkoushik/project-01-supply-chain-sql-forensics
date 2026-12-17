@@ -85,17 +85,11 @@ def main():
 
     query = text("""
         SELECT
-            COUNT(*) AS eligible_orders,
-            COUNT(*) FILTER (
-                WHERE order_delivered_customer_date::date
-                      <= order_estimated_delivery_date::date
-            ) AS on_time_orders,
-            MIN(order_purchase_timestamp)::date AS first_purchase_date,
-            MAX(order_purchase_timestamp)::date AS last_purchase_date
-        FROM olist.orders
-        WHERE order_status = 'delivered'
-          AND order_delivered_customer_date IS NOT NULL
-          AND order_estimated_delivery_date IS NOT NULL
+            eligible_orders,
+            on_time_orders,
+            first_purchase_date,
+            last_purchase_date
+        FROM olist.v_delivery_policy_kpi
     """)
 
     seller_query = text("""

@@ -114,17 +114,18 @@ def test_olist_delivery_policy_against_database(
     result = database_connection.execute(
         text("""
             SELECT
-                COUNT(*) AS eligible,
-                COUNT(*) FILTER (
-                    WHERE order_delivered_customer_date::date
-                        <= order_estimated_delivery_date::date
-                ) AS on_time
-            FROM olist.orders
-            WHERE order_status = 'delivered'
-              AND order_delivered_customer_date IS NOT NULL
-              AND order_estimated_delivery_date IS NOT NULL
+                eligible_orders AS eligible,
+                on_time_orders AS on_time,
+                first_purchase_date,
+                last_purchase_date
+            FROM olist.v_delivery_policy_kpi
         """)
     ).mappings().one()
+
+    assert result["eligible"] == 96470
+    assert result["on_time"] == 89936
+    assert str(result["first_purchase_date"]) == "2016-09-15"
+    assert str(result["last_purchase_date"]) == "2018-08-29"
 
     rule = get_rule(
         domain="olist",
