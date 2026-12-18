@@ -1,3 +1,5 @@
+import getpass
+import os
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 from decimal import Decimal
@@ -5,7 +7,7 @@ from decimal import Decimal
 import pytest
 
 from sqlalchemy import create_engine, text
-from sqlalchemy.engine import URL
+from sqlalchemy.engine import URL, make_url
 
 from engine.policy_engine import get_rule
 
@@ -13,11 +15,23 @@ from engine.policy_engine import get_rule
 @pytest.fixture(scope="module")
 def dev_connection():
 
-    database_url = URL.create(
-        drivername="postgresql+psycopg",
-        username="nikhilkoushik",
-        database="supply_chain_forensics_dev",
+    configured_url = os.environ.get(
+        "FORENSICS_SQL_TEST_DATABASE_URL"
     )
+
+    if configured_url:
+        database_url = make_url(configured_url)
+    else:
+        database_url = URL.create(
+            drivername="postgresql+psycopg",
+            username=getpass.getuser(),
+            database="supply_chain_forensics_dev",
+        )
+
+    if database_url.database != "supply_chain_forensics_dev":
+        raise RuntimeError(
+            "Unsafe database: development only."
+        )
 
     engine = create_engine(database_url)
 
@@ -33,6 +47,23 @@ def dev_connection():
                 if database != "supply_chain_forensics_dev":
                     raise RuntimeError(
                         "Unsafe database: development only."
+                    )
+
+                is_owner = connection.scalar(
+                    text("""
+                        SELECT
+                            current_user = session_user
+                            AND current_user =
+                                pg_get_userbyid(datdba)
+                        FROM pg_database
+                        WHERE datname = current_database()
+                    """)
+                )
+
+                if not is_owner:
+                    raise RuntimeError(
+                        "SQL regression tests require "
+                        "the development database owner."
                     )
 
                 yield connection
