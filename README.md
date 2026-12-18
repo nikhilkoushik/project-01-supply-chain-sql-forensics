@@ -1,6 +1,6 @@
 # Supply Chain SQL Forensics Engine
 
-**PostgreSQL | Python | Process Mining | Supply Chain Analytics | Policy Governance**
+**PostgreSQL | Python | Pydantic | Process Mining | Data Engineering | GitHub Actions | Policy Governance**
 
 ## Overview
 
@@ -31,7 +31,10 @@ The datasets are analyzed independently and do not represent a single real compa
 - **Database:** PostgreSQL, SQL, pgAdmin
 - **Programming:** Python, Pandas
 - **Database connectivity:** SQLAlchemy, psycopg
-- **Testing:** pytest, Python unittest
+- **Testing:** pytest, Python unittest, GitHub Actions, JUnit XML
+- **Data engineering:** PostgreSQL COPY, streaming XES parsing, transactional ingestion, SHA-256 reconciliation
+- **Environment management:** uv, hash-locked dependencies, isolated virtual environments
+- **Validation:** Pydantic, versioned JSON schemas, deterministic policy evaluation
 - **Analysis:** KPI design, process mining, data-quality validation, SQL window functions, execution-plan analysis
 - **Governance:** Versioned simulated policies, rule-based evaluations, evidence classification, restricted database access
 
@@ -95,28 +98,82 @@ This is a single local query-plan comparison, not a guaranteed production improv
 
 ## Automated Testing and Security
 
-Verified production-hardening milestone:
+Verified production-hardening results:
 
-- 126 tests passed in the complete database-backed suite.
-- 19 security regression tests passed after final access hardening.
-- 129 cumulative passing tests across verified runs.
-- Zero SQL/Python decision mismatches across 220,186
-  standard procurement cases.
+| Verification | Result |
+|---|---:|
+| Complete local test suite | 160 passed |
+| GitHub Actions CI suite | 150 passed |
+| Database security regression tests | 19 passed |
+| Raw historical records reconciled | 2,192,140 |
+| Raw tables with matching content fingerprints | 6/6 |
+| Analytical views with matching content fingerprints | 3/3 |
+| Standard procurement cases evaluated | 220,186 |
+| SQL/Python procurement decision mismatches | 0 |
 
-Testing includes policy schema validation, version transitions,
-timestamp normalization, precision boundaries, population
-reconciliation, dynamic thresholds and database authorization.
+The CI pipeline provisions isolated PostgreSQL databases,
+installs hash-locked Python dependencies, executes mandatory
+tests, and rejects skipped tests.
 
-The restricted PostgreSQL account, sc_policy_reader,
-can access three approved analytical views and has no direct
-access to the six raw application tables.
+Historical full-population tests are verified separately
+against locally imported source datasets.
 
-Security tests verify unauthorized read and write rejection,
-database role permissions, sequence access and temporary-table
-creation restrictions.
+The restricted database account, sc_policy_reader, can
+access three approved analytical views but cannot directly
+access the six raw application tables.
 
-See [Database Security Architecture](docs/database_security.md)
-for the security model, deployment order and limitations.
+Security controls include restricted database privileges,
+parameterized SQL, read-only assessment transactions,
+identity verification and authorization regression tests.
+
+See [Database Security Architecture](docs/database_security.md).
+
+## Data Engineering and Reproducibility
+
+The ingestion pipeline provides:
+
+- Transactional PostgreSQL bulk loading using COPY.
+- Streaming XES processing for procurement events.
+- CSV schema and record-width validation.
+- Source file SHA-256 fingerprints.
+- Atomic ingestion metadata registration.
+- Idempotent replay detection.
+- Changed-source rejection and transactional rollback.
+- Referential integrity and content-level reconciliation.
+
+### Measured local execution times
+
+| Operation | Elapsed time |
+|---|---:|
+| Initial Olist ingestion | 4.095 seconds |
+| Unchanged Olist replay | 0.750 seconds |
+| Initial BPI ingestion | 44.977 seconds |
+| Unchanged BPI replay | 1.242 seconds |
+| Full database content reconciliation | 18.496 seconds |
+
+These are observed local timings, not guaranteed production
+service-level objectives or statistically repeated benchmarks.
+
+Content reconciliation excludes regenerated procurement
+event surrogate IDs while retaining the business event key
+and remaining source attributes.
+
+See [Reproducibility Guide](docs/reproducibility.md).
+
+## Structured Assessment Service
+
+The deterministic assessment service generates validated
+text and JSON results containing:
+
+- Policy identifiers, versions and fingerprints.
+- Assessment and execution timestamps.
+- Evidence sources and population counts.
+- Validated KPI calculations and policy decisions.
+- Explicit assessment limitations.
+
+This establishes a foundation for future AI-assisted
+analytical applications without delegating business
+calculations or policy decisions to an LLM.
 
 ## Project Structure
 
@@ -133,33 +190,17 @@ for the security model, deployment order and limitations.
 
 ## Local Setup
 
-Install Python dependencies from requirements.txt
-in a dedicated virtual environment.
+Python 3.15.0 and PostgreSQL 18 were used for the
+verified production-hardening environment.
 
-Production-hardening tests target the isolated PostgreSQL
-database supply_chain_forensics_dev.
+Install the locked dependencies in an isolated environment
+using uv.
 
-The database must contain the imported Olist and BPI datasets,
-application schemas and required analytical views.
+Follow the [Reproducibility Guide](docs/reproducibility.md)
+for source ingestion, database provisioning, test
+configuration and assessment execution.
 
-Apply the policy-view and permission migrations in the order
-documented in docs/database_security.md.
-
-The application uses DATABASE_URL.
-
-Database integration and security tests use
-FORENSICS_TEST_DATABASE_URL with the restricted
-sc_policy_reader identity.
-
-Credentials must be supplied securely and must not be
-committed to Git.
-
-Run database-independent policy tests:
-
-    python -m pytest tests/test_policy_engine.py tests/test_bpi_policy_boundaries.py -v
-
-Run the complete test suite only against the configured
-development environment.
+Never commit database credentials or source datasets.
 
 ## Data and Reproducibility Notes
 
