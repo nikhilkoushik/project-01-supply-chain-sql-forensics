@@ -1,6 +1,6 @@
 # Supply Chain SQL Forensics Engine
 
-**PostgreSQL | Python | Process Mining | Supply Chain Analytics | Policy Governance**
+**PostgreSQL | Python | Pydantic | Process Mining | Data Engineering | GitHub Actions | Policy Governance**
 
 ## Overview
 
@@ -31,7 +31,10 @@ The datasets are analyzed independently and do not represent a single real compa
 - **Database:** PostgreSQL, SQL, pgAdmin
 - **Programming:** Python, Pandas
 - **Database connectivity:** SQLAlchemy, psycopg
-- **Testing:** pytest, Python unittest
+- **Testing:** pytest, Python unittest, GitHub Actions, JUnit XML
+- **Data engineering:** PostgreSQL COPY, streaming XES parsing, transactional ingestion, SHA-256 reconciliation
+- **Environment management:** uv, hash-locked dependencies, isolated virtual environments
+- **Validation:** Pydantic, versioned JSON schemas, deterministic policy evaluation
 - **Analysis:** KPI design, process mining, data-quality validation, SQL window functions, execution-plan analysis
 - **Governance:** Versioned simulated policies, rule-based evaluations, evidence classification, restricted database access
 
@@ -61,7 +64,7 @@ Historical process analysis identified a mean purchase-order-to-first-goods-rece
 | Procurement investigations | 16,522 cases classified as high-priority by an exploratory rule-based scorecard |
 | Standard procurement first receipt | 206,275 cases with valid first-receipt lead times |
 | Simulated procurement 12-day standard | 112,824 within target; 93,451 above target |
-| Procurement evidence gaps | 13,911 Standard cases without a recorded first goods receipt |
+| Procurement evidence gaps | 13,911 Standard cases with insufficient first-receipt evidence |
 
 The seller handoff measure uses an order-level carrier timestamp as a proxy and should not be interpreted as verified individual seller compliance.
 
@@ -95,17 +98,82 @@ This is a single local query-plan comparison, not a guaranteed production improv
 
 ## Automated Testing and Security
 
-The project includes 23 automated tests that passed in recent runs:
+Verified production-hardening results:
 
-- 11 policy-engine unit tests
-- 8 procurement boundary and invalid-input tests
-- 4 PostgreSQL integration tests
+| Verification | Result |
+|---|---:|
+| Complete local test suite | 160 passed |
+| GitHub Actions CI suite | 150 passed |
+| Database security regression tests | 19 passed |
+| Raw historical records reconciled | 2,192,140 |
+| Raw tables with matching content fingerprints | 6/6 |
+| Analytical views with matching content fingerprints | 3/3 |
+| Standard procurement cases evaluated | 220,186 |
+| SQL/Python procurement decision mismatches | 0 |
 
-Testing covers policy applicability, required evidence, threshold boundaries, database population reconciliation, and SQL/Python decision agreement for selected near-threshold cases.
+The CI pipeline provisions isolated PostgreSQL databases,
+installs hash-locked Python dependencies, executes mandatory
+tests, and rejects skipped tests.
 
-A dedicated PostgreSQL account, `sc_policy_reader`, is used to run the policy assessment with restricted permissions. The application validates its database name and current database user.
+Historical full-population tests are verified separately
+against locally imported source datasets.
 
-The project does not store database passwords in its source code.
+The restricted database account, sc_policy_reader, can
+access three approved analytical views but cannot directly
+access the six raw application tables.
+
+Security controls include restricted database privileges,
+parameterized SQL, read-only assessment transactions,
+identity verification and authorization regression tests.
+
+See [Database Security Architecture](docs/database_security.md).
+
+## Data Engineering and Reproducibility
+
+The ingestion pipeline provides:
+
+- Transactional PostgreSQL bulk loading using COPY.
+- Streaming XES processing for procurement events.
+- CSV schema and record-width validation.
+- Source file SHA-256 fingerprints.
+- Atomic ingestion metadata registration.
+- Idempotent replay detection.
+- Changed-source rejection and transactional rollback.
+- Referential integrity and content-level reconciliation.
+
+### Measured local execution times
+
+| Operation | Elapsed time |
+|---|---:|
+| Initial Olist ingestion | 4.095 seconds |
+| Unchanged Olist replay | 0.750 seconds |
+| Initial BPI ingestion | 44.977 seconds |
+| Unchanged BPI replay | 1.242 seconds |
+| Full database content reconciliation | 18.496 seconds |
+
+These are observed local timings, not guaranteed production
+service-level objectives or statistically repeated benchmarks.
+
+Content reconciliation excludes regenerated procurement
+event surrogate IDs while retaining the business event key
+and remaining source attributes.
+
+See [Reproducibility Guide](docs/reproducibility.md).
+
+## Structured Assessment Service
+
+The deterministic assessment service generates validated
+text and JSON results containing:
+
+- Policy identifiers, versions and fingerprints.
+- Assessment and execution timestamps.
+- Evidence sources and population counts.
+- Validated KPI calculations and policy decisions.
+- Explicit assessment limitations.
+
+This establishes a foundation for future AI-assisted
+analytical applications without delegating business
+calculations or policy decisions to an LLM.
 
 ## Project Structure
 
@@ -122,23 +190,17 @@ The project does not store database passwords in its source code.
 
 ## Local Setup
 
-Install Python dependencies from `requirements.txt` in a virtual environment.
+Python 3.15.0 and PostgreSQL 18 were used for the
+verified production-hardening environment.
 
-The SQL analysis requires a locally configured PostgreSQL database named `supply_chain_forensics`, with imported Olist and BPI Challenge 2019 data.
+Install the locked dependencies in an isolated environment
+using uv.
 
-The SQL view definitions are stored in `sql/`, with policy views in `sql/08_policy_kpi_views.sql`.
+Follow the [Reproducibility Guide](docs/reproducibility.md)
+for source ingestion, database provisioning, test
+configuration and assessment execution.
 
-The policy database integration requires a `DATABASE_URL` environment variable pointing to an appropriately configured restricted PostgreSQL account.
-
-Credentials must be supplied securely and must not be committed to Git.
-
-**Run database-independent tests:**
-
-```bash
-python -m pytest tests/test_policy_engine.py tests/test_bpi_policy_boundaries.py -v
-```
-
-Database integration tests additionally require a running PostgreSQL instance with the imported data, expected schemas and views, and `DATABASE_URL` configured for `sc_policy_reader`.
+Never commit database credentials or source datasets.
 
 ## Data and Reproducibility Notes
 

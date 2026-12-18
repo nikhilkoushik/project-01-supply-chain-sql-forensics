@@ -3,20 +3,19 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from engine.policy_engine import evaluate_first_goods_receipt
+from engine.policy_engine import (
+    evaluate_first_goods_receipt,
+    get_rule,
+)
 
 
 @pytest.fixture
 def procurement_rule():
-    return {
-        "id": "BP-GR-001",
-        "domain": "bpi",
-        "unit": "calendar_days",
-        "scope": "STD_MATERIAL",
-        "target": 12.0,
-        "policy_version": "0.1",
-        "approval_status": "simulated",
-    }
+    return get_rule(
+        domain="bpi",
+        rule_id="BP-GR-001",
+        on_date="2026-12-09",
+    )
 
 
 def evaluate(rule, days, category="STD_MATERIAL"):
