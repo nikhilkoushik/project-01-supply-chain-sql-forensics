@@ -115,7 +115,18 @@ SELECT
             4
         )
         ELSE NULL
-    END AS first_receipt_lead_days
+    END AS first_receipt_lead_days,
+
+    -- Precise elapsed duration for policy evaluation.
+    -- Do not round before comparing with a threshold.
+    CASE
+        WHEN p.po_created_at IS NOT NULL
+         AND g.first_gr_at IS NOT NULL
+        THEN EXTRACT(
+            EPOCH FROM (g.first_gr_at - p.po_created_at)
+        )
+        ELSE NULL
+    END AS first_receipt_elapsed_seconds
 
 FROM standard_cases c
 LEFT JOIN po_dates p
